@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>SIX SEVEN FLAPPY</title>
+<style>
+    body {
+        margin: 0;
+        padding: 0;
+        background: #000;
+        font-family: 'Comic Sans MS', cursive;
+        color: white;
+        text-align: center;
+        overflow: hidden;
+    }
+    canvas { display: block; margin: 0 auto; }
+    
+    #ui {
+        position: absolute;
+        top: 15px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 28px;
+        text-shadow: 0 0 10px #ff00ff;
+        z-index: 10;
+        display: flex;
+        gap: 25px;
+    }
+    #controls {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 15px;
+        z-index: 20;
+    }
+    button {
+        padding: 12px 20px;
+        font-size: 20px;
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+    }
+    #shieldBtn { background: #00ffff; color: black; font-weight: bold; }
+    #shopBtn { background: #ffff00; color: black; }
+
+    .screen {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(0,0,0,0.9);
+        padding: 30px;
+        border: 4px solid #00ffff;
+        border-radius: 15px;
+        display: none;
+        z-index: 100;
+    }
+    h1 { color: #ff00ff; text-shadow: 0 0 15px yellow; }
+</style>
+</head>
+<body>
+
+<div id="ui">
+    SCORE: <span id="score">0</span> 
+    | Лучший: <span id="highscore">0</span>
+    | ❤️ <span id="health">100</span>
+</div>
+
+<canvas id="game" width="800" height="500"></canvas>
+
+<div id="controls">
+    <button id="shieldBtn" onclick="activateShield()">🛡️ ЩИТ (20с)</button>
+    <button id="shopBtn" onclick="showShop()">🛒 УЛУЧШЕНИЯ</button>
+</div>
+
+<div id="startScreen" class="screen">
+    <h1>SIX SEVEN FLAPPY</h1>
+    <p style="font-size:22px;"></p>
+    <button onclick="startGame()">НАЧАТЬ ИГРУ</button>
+</div>
+
+<div id="gameOver" class="screen">
+    <h1>GAME OVER</h1>
+    <p>Счёт: <span id="finalScore">0</span></p>
+    <button onclick="restartGame()">ИГРАТЬ СНОВА</button>
+    <button onclick="showShop()" style="margin-left:10px;">🛒 Магазин</button>
+</div>
+
+<div id="shop" class="screen">
+    <h1>🛒 УЛУЧШЕНИЯ</h1>
+    <div id="shopItems"></div>
+    <button onclick="hideShop()" style="margin-top:15px;">Закрыть</button>
+</div>
+
+<script>
+// ==================== НАСТРОЙКИ ====================
+let score = 0;
+let highscore = localStorage.getItem('high67') || 0;
+let health = 100;
+let gameRunning = false;
+
+let gravity = 0.48;
+let flapStrength = -12.8;
+let birdY = 220;
+const birdX = 150;
+let velocity = 0;
+
+let pipes = [];
+let frame = 0;
+let shieldActive = false;
+let shieldEndTime = 0;
+
+let upgrades = {
+    flap: 0,
+    gravity: 0,
+    multiplier: 0
+};
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const pipeWidth = 95;
+
+// ==================== ОТРИСОВКА ====================
+function drawBackground() {
+    ctx.fillStyle = '#0a001f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawBird() {
+    ctx.save();
+    ctx.translate(birdX, birdY);
+    ctx.rotate(Math.min(Math.max(velocity * 0.05, -0.5), 1.2));
+    
+    ctx.font = 'bold 55px Arial';
+    ctx.textAlign = 'center';
+    ctx.shadowBlur = shieldActive ? 30 : 0;
+    ctx.shadowColor = shieldActive ? '#00ffff' : 'transparent';
+    
+    ctx.fillText('🗣️', 0, 25);
+    ctx.fillStyle = '#ffff00';
+    ctx.fillText('67', 0, 30);
+    
+    ctx.restore();
+}
+
+function drawPipe(x, topHeight) {
+    const gap = 205;
+
+    const gradTop = ctx.createLinearGradient(x, 0, x + pipeWidth, 0);
+    gradTop.addColorStop(0, '#00cc66');
+    gradTop.addColorStop(1, '#008833');
+    
+    ctx.fillStyle = gradTop;
+    ctx.fillRect(x, 0, pipeWidth, topHeight);
+    ctx.strokeStyle = '#003322';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(x + 5, 5, pipeWidth - 10, topHeight - 10);
+
+    const gradBottom = ctx.createLinearGradient(x, topHeight + gap, x + pipeWidth, topHeight + gap);
+    gradBottom.addColorStop(0, '#00cc66');
+    gradBottom.addColorStop(1, '#008833');
+    
+    ctx.fillStyle = gradBottom;
+    ctx.fillRect(x, topHeight + gap, pipeWidth, canvas.height);
+    ctx.strokeRect(x + 5, topHeight + gap + 5, pipeWidth - 10, canvas.height - topHeight - gap - 10);
+
+    ctx.fillStyle = '#ffff00';
+    ctx.font = 'bold 24px Arial';
+    ctx.shadowColor = 'black';
+    ctx.shadowBlur = 5;
+    ctx.textAlign = 'center';
+    ctx.fillText('NO 67', x + pipeWidth/2, topHeight - 28);
+    ctx.fillText('NO 67', x + pipeWidth/2, topHeight + gap + 58);
+}
+
+function updatePipes() {
+    if (frame % 100 === 0) {
+        const gap = 205;
+        const height = Math.random() * (canvas.height - gap - 240) + 120;
+        pipes.push({ x: canvas.width, top: height, passed: false });
+    }
+
+    for (let i = pipes.length - 1; i >= 0; i--) {
+        let p = pipes[i];
+        p.x -= 2.8;
+
+        if (!p.passed && p.x + pipeWidth < birdX) {
+            p.passed = true;
+            score += 1 + upgrades.multiplier;
+            document.getElementById('score').textContent = score;
+        }
+
+        if (p.x < -120) pipes.splice(i, 1);
+    }
+}
+
+function drawPipes() {
+    for (let p of pipes) {
+        drawPipe(p.x, p.top);
+    }
+}
+
+function checkCollision() {
+    if (shieldActive) return false;
+    
+    for (let p of pipes) {
+        if (birdX + 25 > p.x && birdX - 25 < p.x + pipeWidth) {
+            if (birdY - 25 < p.top || birdY + 25 > p.top + 205) {
+                return true;
+            }
+        }
+    }
+    return birdY > canvas.height - 40 || birdY < 30;
+}
+
+function gameLoop() {
+    if (!gameRunning) return;
+
+    frame++;
+    velocity += gravity;
+    birdY += velocity;
+
+    if (shieldActive && Date.now() > shieldEndTime) shieldActive = false;
+
+    drawBackground();
+    updatePipes();
+    drawPipes();
+    drawBird();
+
+    if (checkCollision()) {
+        health -= 20;                    // ← Урон снижен
+        document.getElementById('health').textContent = Math.max(0, health);
+        
+        const healthEl = document.getElementById('health');
+        if (health > 60) healthEl.style.color = '#00ff00';
+        else if (health > 30) healthEl.style.color = '#ffff00';
+        else healthEl.style.color = '#ff4444';
+
+        if (health <= 0) {
+            gameOver();
+            return;
+        }
+        
+        // Отскок назад при ударе
+        velocity = -9;
+        birdY -= 15;
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+// ==================== ЩИТ ====================
+function activateShield() {
+    if (shieldActive || !gameRunning) return;
+    shieldActive = true;
+    shieldEndTime = Date.now() + 20000;
+    
+    const btn = document.getElementById('shieldBtn');
+    btn.style.background = '#555';
+    btn.style.pointerEvents = 'none';
+    btn.textContent = '🛡️ АКТИВЕН (20с)';
+
+    setTimeout(() => {
+        btn.style.background = '#00ffff';
+        btn.style.pointerEvents = 'auto';
+        btn.textContent = '🛡️ ЩИТ (20с)';
+    }, 30000);
+}
+
+// ==================== УЛУЧШЕНИЯ ====================
+function getUpgradeCost(level) {
+    return 8 + level * 12;
+}
+
+function showShop() {
+    const itemsDiv = document.getElementById('shopItems');
+    itemsDiv.innerHTML = `
+        <p>Счёт: <b>${score}</b></p>
+        <button onclick="buyUpgrade('flap')">Сильный прыжок (Lv.${upgrades.flap}) — ${getUpgradeCost(upgrades.flap)}</button><br><br>
+        <button onclick="buyUpgrade('gravity')">Слабая гравитация (Lv.${upgrades.gravity}) — ${getUpgradeCost(upgrades.gravity)}</button><br><br>
+        <button onclick="buyUpgrade('multiplier')">Множитель очков (Lv.${upgrades.multiplier}) — ${getUpgradeCost(upgrades.multiplier)}</button>
+    `;
+    document.getElementById('shop').style.display = 'block';
+}
+
+function hideShop() {
+    document.getElementById('shop').style.display = 'none';
+}
+
+function buyUpgrade(type) {
+    const cost = getUpgradeCost(upgrades[type]);
+    if (score >= cost) {
+        score -= cost;
+        upgrades[type]++;
+        document.getElementById('score').textContent = score;
+        showShop();
+    } else {
+        alert("Недостаточно очков!");
+    }
+}
+
+// ==================== ИГРА ====================
+function startGame() {
+    score = 0;
+    health = 100;
+    birdY = 220;
+    velocity = -10;
+    pipes = [];
+    frame = 0;
+    document.getElementById('score').textContent = '0';
+    document.getElementById('health').textContent = '100';
+    document.getElementById('health').style.color = '#00ff00';
+    document.getElementById('startScreen').style.display = 'none';
+    document.getElementById('gameOver').style.display = 'none';
+    gameRunning = true;
+    gameLoop();
+}
+
+function gameOver() {
+    gameRunning = false;
+    if (score > highscore) {
+        highscore = score;
+        localStorage.setItem('high67', highscore);
+        document.getElementById('highscore').textContent = highscore;
+    }
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('gameOver').style.display = 'block';
+}
+
+function restartGame() {
+    document.getElementById('gameOver').style.display = 'none';
+    startGame();
+}
+
+// Управление
+document.addEventListener('keydown', e => {
+    if (e.key === ' ' && gameRunning) {
+        velocity = flapStrength - upgrades.flap * 0.7;
+    }
+});
+
+canvas.addEventListener('click', () => {
+    if (gameRunning) velocity = flapStrength - upgrades.flap * 0.7;
+});
+
+document.getElementById('startScreen').style.display = 'block';
+</script>
+</body>
+</html>
